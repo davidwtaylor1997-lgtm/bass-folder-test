@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Folder Test</title>
+<style>
+  body{font:16px -apple-system,system-ui,sans-serif;margin:0;padding:calc(14px + env(safe-area-inset-top)) 14px 40px;background:#12141a;color:#e8eaf0}
+  h1{font-size:20px;margin:0 0 4px} p{margin:6px 0;color:#9aa3b5}
+  button{font-size:17px;padding:12px 14px;border-radius:10px;border:0;background:#ff8a3d;color:#1a1006;font-weight:600;margin:6px 6px 6px 0}
+  button.g{background:#252a36;color:#e8eaf0}
+  .box{background:#1c2029;border-radius:10px;padding:10px;margin:10px 0;word-break:break-word}
+  .ok{color:#4dd0b0;font-weight:700} .bad{color:#ff5d6c;font-weight:700}
+  .f{padding:10px 8px;border-bottom:1px solid #2e3442} .f b{color:#e8eaf0}
+  pre{white-space:pre-wrap;margin:0;font:13px ui-monospace,monospace;color:#cfd6e4}
+</style>
+</head>
+<body>
+<h1>Folder Test</h1>
+<p>Checks whether this app can keep access to a folder you pick (iCloud Drive, Dropbox...) after the app is closed and reopened, without asking again.</p>
+
+<div class="box"><b>Launch count:</b> <span id="launch"></span><br><b>Saved folder:</b> <span id="saved">none yet</span></div>
+
+<button id="pick">1. Pick a folder</button>
+<button id="reopen" class="g">2. Re-open saved folder (no prompt)</button>
+<button id="forget" class="g">Forget saved folder</button>
+
+<div class="box" id="result">Nothing tested yet.</div>
+<p>Tap a file below to test reading it (the first part of the file is read and timed).</p>
+<div class="box" id="files"></div>
+<div class="box"><b>Log</b><pre id="log"></pre></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const logEl = $('log');
+const t0 = Date.now();
+function log(m) { logEl.textContent += ((Date.now() - t0) / 1000).toFixed(1) + 's  ' + m + '\n'; }
+function show(html) { $('result').innerHTML = html; }
+
+// the plugin is registered by Capacitor at runtime
+const C = window.Capacitor;
+const SS = C && ((C.Plugins && C.Plugins.ScopedStorage) || (C.registerPlugin && C.registerPlugin('ScopedStorage')));
+const n = +(localStorage.getItem('launches') || 0) + 1; localStorage.setItem('launches', n); $('launch').textContent = n;
+function savedFolder() { try { return JSON.parse(localStorage.getItem('folder')); } catch (e) { return null; } }
+function refreshSaved() { const f = savedFolder(); $('saved').textContent = f ? (f.name || '(unnamed)') : 'none yet'; }
+refreshSaved();
+
+if (!SS) { show('<span class="bad">The folder plugin is missing from this build.</span>'); log('Capacitor plugins: ' + Object.keys((window.Capacitor && window.Capacitor.Plugins) || {}).join(', ')); }
+
+let folder = null;
+async function listFolder(f, label) {
+  folder = f; $('files').innerHTML = '';
+  const t = Date.now();
+  try {
+    const r = await SS.readdir({ folder: f });
+    const ms = Date.now() - t;
+    const entries = (r.entries || []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    show('<span class="ok">PASS</span> ' + label + ': listed ' + entries.length + ' items in ' + ms + ' ms, without asking again.');
+    log(label + ' OK: ' + entries.length + ' items');
+    $('files').innerHTML = entries.length ? '' : 'The folder is empty.';
+    for (const e of entries) {
+      const d = document.createElement('div'); d.className = 'f';
+      const isDir = e.isDir || e.type === 'directory';
+      d.innerHTML = '<b>' + (isDir ? '📁 ' : '🎵 ') + e.name.replace(/</g, '&lt;') + '</b><br><span style="color:#9aa3b5">' + (isDir ? 'folder' : (e.size != null ? Math.round(e.size / 1024) + ' KB' : 'size unknown')) + '</span>';
+      if (!isDir) d.onclick = () => testRead(e);
+      $('files').appendChild(d);
+    }
+  } catch (err) {
+    show('<span class="bad">FAIL</span> ' + label + ': ' + (err && err.message || err));
+    log(label + ' FAILED: ' + JSON.stringify(err, Object.getOwnPropertyNames(err || {})));
+  }
+}
+
+async function testRead(e) {
+  const t = Date.now();
+  log('Reading ' + e.name + ' ...');
+  try {
+    // exists/stat first, then a full read of smaller files (big ones would be slow to pass through the bridge)
+    const st = await SS.stat({ folder, path: e.name });
+    const size = st.size || e.size || 0;
+    if (size > 40 * 1024 * 1024) { log('Skipped read: file is ' + Math.round(size / 1048576) + ' MB (test with a smaller file)'); show('That file is over 40 MB. Tap a smaller one for the read test.'); return; }
+    const r = await SS.readFile({ folder, path: e.name, encoding: 'base64' });
+    const bytes = Math.floor((r.data || '').length * 3 / 4);
+    const ms = Date.now() - t;
+    show('<span class="ok">READ OK</span> ' + e.name + ': ' + Math.round(bytes / 1024) + ' KB in ' + ms + ' ms' + (ms > 3000 ? ' (slow: probably had to download from the cloud first)' : ''));
+    log('Read OK ' + e.name + ' ' + bytes + ' bytes ' + ms + ' ms');
+  } catch (err) {
+    show('<span class="bad">READ FAILED</span> ' + e.name + ': ' + (err && err.message || err));
+    log('Read FAILED ' + e.name + ': ' + JSON.stringify(err, Object.getOwnPropertyNames(err || {})));
+  }
+}
+
+$('pick').onclick = async () => {
+  try {
+    const r = await SS.pickFolder();
+    localStorage.setItem('folder', JSON.stringify(r.folder)); refreshSaved();
+    log('Picked folder: ' + (r.folder.name || '?') + ' (bookmark ' + (r.folder.id || '').length + ' chars)');
+    await listFolder(r.folder, 'Right after picking');
+  } catch (err) { show('Cancelled or failed: ' + (err && err.message || err)); log('pick: ' + JSON.stringify(err, Object.getOwnPropertyNames(err || {}))); }
+};
+$('reopen').onclick = async () => { const f = savedFolder(); if (!f) { show('No saved folder yet. Tap 1 first.'); return; } await listFolder(f, 'Saved folder'); };
+$('forget').onclick = () => { localStorage.removeItem('folder'); refreshSaved(); $('files').innerHTML = ''; show('Forgotten.'); };
+
+// on every launch, try the saved folder automatically: this IS the test
+if (savedFolder() && SS) { log('Launch ' + n + ': trying saved folder automatically'); listFolder(savedFolder(), 'Saved folder (automatic, launch ' + n + ')'); }
+</script>
+</body>
+</html>
