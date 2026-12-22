@@ -19,6 +19,12 @@ jobs:
       - name: Install JavaScript dependencies
         run: npm ci
 
+      - name: Fix the plugin pod name
+        run: |
+          P=node_modules/@daniele-rolli/capacitor-scoped-storage
+          sed "s/s.name = 'CapacitorScopedStorage'/s.name = 'DanieleRolliCapacitorScopedStorage'/" "$P/CapacitorScopedStorage.podspec" > "$P/DanieleRolliCapacitorScopedStorage.podspec"
+          grep -n "s.name" "$P/DanieleRolliCapacitorScopedStorage.podspec"
+
       - name: Create the iOS project and add the plugin
         run: |
           npx cap add ios
