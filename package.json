@@ -1,0 +1,14 @@
+{
+  "name": "bass-folder-test",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tiny test app: can an iPhone app keep access to a chosen iCloud Drive / Dropbox folder between launches?",
+  "dependencies": {
+    "@capacitor/core": "7.6.11",
+    "@capacitor/ios": "7.6.11",
+    "@daniele-rolli/capacitor-scoped-storage": "0.1.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.11"
+  }
+}
