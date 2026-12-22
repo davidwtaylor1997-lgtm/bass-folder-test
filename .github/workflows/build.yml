@@ -25,6 +25,13 @@ jobs:
           sed "s/s.name = 'CapacitorScopedStorage'/s.name = 'DanieleRolliCapacitorScopedStorage'/" "$P/CapacitorScopedStorage.podspec" > "$P/DanieleRolliCapacitorScopedStorage.podspec"
           grep -n "s.name" "$P/DanieleRolliCapacitorScopedStorage.podspec"
 
+      - name: Patch the plugin folder bookmark bug
+        run: |
+          F=node_modules/@daniele-rolli/capacitor-scoped-storage/ios/Sources/CapacitorScopedStoragePlugin/CapacitorScopedStorage.swift
+          perl -0pi -e 's/(    private func returnPickedFolder\(url: URL\) \{\n)/$1        let didStart = url.startAccessingSecurityScopedResource()\n        defer { if didStart { url.stopAccessingSecurityScopedResource() } }\n/' "$F"
+          grep -n "didStart" "$F"
+          test "$(grep -c 'didStart' "$F")" -ge 2
+
       - name: Create the iOS project and add the plugin
         run: |
           npx cap add ios
